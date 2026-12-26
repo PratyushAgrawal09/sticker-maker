@@ -1,6 +1,6 @@
 """Sticker maker. Setup: pip install flask instaloader pillow requests
 Run: python app.py   then open http://127.0.0.1:5000
-Optional background removal: pip install "rembg[cpu]" """
+Background removal runs in the visitor's browser. """
 import base64, io, re
 from urllib.parse import unquote
 import requests, instaloader
@@ -41,16 +41,11 @@ def fetch(link):
         raise ValueError("Instagram didn't give up that post (private, or it is blocking requests). "
                          "Screenshot it and upload the image below instead.")
 
-def make_sticker(data, cut, border):
+def make_sticker(data, border):
     img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGBA")
     img.thumbnail((1024, 1024))
-    if cut:
-        try:
-            from rembg import remove
-        except ImportError:
-            raise ValueError('Background removal needs: pip install "rembg[cpu]"')
-        img = remove(img)
-        img = img.crop(img.getbbox())
+    if img.getbbox():
+        img = img.crop(img.getbbox())   # trim transparent edges
     pad = 14 if border else 0
     img = ImageOps.contain(img, (512 - 2 * pad, 512 - 2 * pad))
     canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
@@ -86,9 +81,32 @@ img{display:block;width:min(100%,320px);margin:2rem auto 1rem;transform:rotate(-
 <form method="post" enctype="multipart/form-data">
 <label>Instagram link<input type="url" name="link" placeholder="https://www.instagram.com/p/..."></label>
 <label>Or upload a screenshot<br><input type="file" name="file" accept="image/*"></label>
-<label><input type="checkbox" name="cut"> Remove the background</label>
+<label><input type="checkbox" id="cut"> Remove the background (uploads only)</label>
 <label><input type="checkbox" name="border" checked> White outline</label>
-<button>Make sticker</button></form>
+<button>Make sticker</button> <p id="status" role="status"></p></form>
+<script type="module">
+const form = document.querySelector("form"), cut = document.querySelector("#cut");
+const note = document.querySelector("#status"), button = form.querySelector("button");
+form.addEventListener("submit", async (e) => {
+  if (!cut.checked) return;
+  e.preventDefault();
+  const input = form.elements.file;
+  if (!input.files[0]) { note.textContent = "To remove the background, choose an image first."; return; }
+  button.disabled = true;
+  note.textContent = "Removing background. The first time can take a minute or more.";
+  try {
+    const { removeBackground } = await import("https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.5.5/+esm");
+    const blob = await removeBackground(input.files[0], { model: "isnet_quint8" });
+    const data = new DataTransfer();
+    data.items.add(new File([blob], "cutout.png", { type: "image/png" }));
+    input.files = data.files;
+    form.submit();
+  } catch (err) {
+    note.textContent = "Couldn't remove the background: " + err.message;
+    button.disabled = false;
+  }
+});
+</script>
 {% if error %}<p class="err">{{error}}</p>{% endif %}
 {% if sticker %}<img alt="Your sticker" src="data:image/webp;base64,{{sticker}}">
 <a class="get" download="sticker.webp" href="data:image/webp;base64,{{sticker}}">Download sticker</a>{% endif %}
@@ -101,7 +119,7 @@ def home():
         try:
             f = request.files.get("file")
             data = f.read() if f and f.filename else fetch(request.form.get("link", ""))
-            sticker = make_sticker(data, "cut" in request.form, "border" in request.form)
+            sticker = make_sticker(data, "border" in request.form)
         except ValueError as e:
             error = str(e)
         except OSError:
