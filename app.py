@@ -49,8 +49,7 @@ def make_sticker(data, cut, border):
             from rembg import remove
         except ImportError:
             raise ValueError('Background removal needs: pip install "rembg[cpu]"')
-        from rembg import new_session
-        img = remove(img, session = new_session("u2netp"))
+        img = remove(img)
         img = img.crop(img.getbbox())
     pad = 14 if border else 0
     img = ImageOps.contain(img, (512 - 2 * pad, 512 - 2 * pad))

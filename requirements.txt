@@ -3,4 +3,3 @@ instaloader
 pillow
 requests
 gunicorn
-rembg[cpu]
