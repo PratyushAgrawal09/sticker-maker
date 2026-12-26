@@ -81,7 +81,7 @@ img{display:block;width:min(100%,320px);margin:2rem auto 1rem;transform:rotate(-
 <form method="post" enctype="multipart/form-data">
 <label>Instagram link<input type="url" name="link" placeholder="https://www.instagram.com/p/..."></label>
 <label>Or upload a screenshot<br><input type="file" name="file" accept="image/*"></label>
-<label><input type="checkbox" id="cut"> Remove the background (uploads only)</label>
+<label><input type="checkbox" id="cut"> Remove the background</label>
 <label><input type="checkbox" name="border" checked> White outline</label>
 <button>Make sticker</button> <p id="status" role="status"></p></form>
 <script type="module">
@@ -91,18 +91,27 @@ form.addEventListener("submit", async (e) => {
   if (!cut.checked) return;
   e.preventDefault();
   const input = form.elements.file;
-  if (!input.files[0]) { note.textContent = "To remove the background, choose an image first."; return; }
   button.disabled = true;
-  note.textContent = "Removing background. The first time can take a minute or more.";
   try {
+    let image = input.files[0];
+    if (!image) {
+      note.textContent = "Getting the post from Instagram.";
+      const body = new FormData();
+      body.append("link", form.elements.link.value);
+      const res = await fetch("/fetch", { method: "POST", body });
+      if (!res.ok) throw new Error(await res.text());
+      const got = await res.blob();
+      image = new Blob([got], { type: "image/jpeg" });
+    }
+    note.textContent = "Removing background. The first time can take a minute or more.";
     const { removeBackground } = await import("https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.5.5/+esm");
-    const blob = await removeBackground(input.files[0], { model: "isnet_quint8" });
+    const blob = await removeBackground(image, { model: "isnet_quint8" });
     const data = new DataTransfer();
     data.items.add(new File([blob], "cutout.png", { type: "image/png" }));
     input.files = data.files;
     form.submit();
   } catch (err) {
-    note.textContent = "Couldn't remove the background: " + err.message;
+    note.textContent = "That didn't work. " + err.message;
     button.disabled = false;
   }
 });
@@ -111,6 +120,13 @@ form.addEventListener("submit", async (e) => {
 {% if sticker %}<img alt="Your sticker" src="data:image/webp;base64,{{sticker}}">
 <a class="get" download="sticker.webp" href="data:image/webp;base64,{{sticker}}">Download sticker</a>{% endif %}
 </main>"""
+
+@app.post("/fetch")
+def fetch_image():
+    try:
+        return fetch(request.form.get("link", "")), {"Content-Type": "application/octet-stream"}
+    except ValueError as e:
+        return str(e), 400
 
 @app.route("/", methods=["GET", "POST"])
 def home():
